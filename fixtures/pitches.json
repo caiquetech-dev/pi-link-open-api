@@ -1,0 +1,22 @@
+{
+  "session_id": "c9acbacec3ba48dabed47c1cf9fdf28a",
+  "state": "measuring",
+  "server_time": "2026-12-29T12:00:14.840Z",
+  "pitches": [
+    {
+      "pitch_number": 12,
+      "speed": 128.4,
+      "unit": "kmh",
+      "confirmed_at": "2026-12-29T12:00:07.460Z",
+      "estimated_peak_at": "2026-12-29T12:00:07.210Z"
+    },
+    {
+      "pitch_number": 13,
+      "speed": 128.4,
+      "unit": "kmh",
+      "confirmed_at": "2026-12-29T12:00:14.810Z",
+      "estimated_peak_at": null
+    }
+  ],
+  "next_after": 13
+}

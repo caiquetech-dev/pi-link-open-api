@@ -1,0 +1,176 @@
+openapi: 3.1.0
+info:
+  title: PI-Link Pitch API
+  version: 1.0.0-beta.1
+  description: |
+    Local PI Speed Live pitch beta. Use the paired LAN address
+    and session certificate. The example server is a placeholder.
+    All responses use Cache-Control: no-store. No credentials in URLs.
+servers:
+  - url: https://{host}:{port}
+    variables:
+      host:
+        default: '192.0.2.1'
+        description: IPv4 address shown on the companion phone.
+      port:
+        default: '8443'
+        description: HTTPS port shown on the companion phone.
+security:
+  - sessionRead: []
+paths:
+  /v1/pitches:
+    get:
+      operationId: readPitches
+      summary: Read all confirmed pitches after a saved pitch number
+      description: |
+        The token selects exactly one session. Start at zero. Return a
+        consistent snapshot in ascending order. If caught up, wait until a
+        pitch, state change or timeout. A full session always returns
+        immediately. Repeating a cursor may return earlier rows again.
+        No history is evicted while a session is available.
+      parameters:
+        - name: after
+          in: query
+          required: true
+          description: Last pitch number durably handled in this session, exclusive.
+          schema:
+            type: integer
+            minimum: 0
+            maximum: 1000
+          example: 11
+        - name: wait_ms
+          in: query
+          description: Maximum time to wait when caught up. Zero returns immediately.
+          schema:
+            type: integer
+            minimum: 0
+            maximum: 15000
+            default: 0
+          example: 15000
+      responses:
+        '200':
+          description: Snapshot, including an empty list on timeout.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/NoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PitchBatch'
+              examples:
+                twoEqualSpeeds:
+                  summary: Two pitches after 11, one with no timing estimate
+                  value:
+                    session_id: 'c9acbacec3ba48dabed47c1cf9fdf28a'
+                    state: measuring
+                    server_time: '2026-12-29T12:00:14.840Z'
+                    pitches:
+                      - pitch_number: 12
+                        speed: 128.4
+                        unit: kmh
+                        confirmed_at: '2026-12-29T12:00:07.460Z'
+                        estimated_peak_at: '2026-12-29T12:00:07.210Z'
+                      - pitch_number: 13
+                        speed: 128.4
+                        unit: kmh
+                        confirmed_at: '2026-12-29T12:00:14.810Z'
+                        estimated_peak_at: null
+                    next_after: 13
+                caughtUp:
+                  summary: No new pitches after 13
+                  value:
+                    session_id: 'c9acbacec3ba48dabed47c1cf9fdf28a'
+                    state: measuring
+                    server_time: '2026-12-29T12:00:29.900Z'
+                    pitches: []
+                    next_after: 13
+        '400':
+          description: Missing, repeated, unknown or invalid query parameter.
+        '401':
+          description: Missing, invalid or revoked token. Stop and pair again.
+          headers:
+            WWW-Authenticate:
+              required: true
+              schema:
+                type: string
+                const: Bearer
+        '409':
+          description: Cursor exceeds the session's last pitch. Check the session before replay.
+        '429':
+          description: Too many requests. Retry the same cursor after the indicated delay.
+          headers:
+            Retry-After:
+              required: true
+              description: Delay in seconds.
+              schema:
+                type: integer
+                minimum: 1
+components:
+  securitySchemes:
+    sessionRead:
+      type: http
+      scheme: bearer
+      description: Opaque, read-only token for this sharing period and session.
+  headers:
+    NoStore:
+      required: true
+      schema:
+        type: string
+        const: no-store
+  schemas:
+    SessionTime:
+      type: string
+      format: date-time
+      pattern: '^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\.[0-9]{3}Z$'
+      description: UTC at session start plus elapsed monotonic time, in milliseconds.
+    Pitch:
+      type: object
+      additionalProperties: false
+      required: [pitch_number, speed, unit, confirmed_at, estimated_peak_at]
+      properties:
+        pitch_number:
+          type: integer
+          minimum: 1
+          maximum: 1000
+          description: One-based, consecutive within this session.
+        speed:
+          type: number
+          exclusiveMinimum: 0
+          description: Confirmed speed in km/h before display rounding.
+        unit:
+          type: string
+          const: kmh
+        confirmed_at:
+          $ref: '#/components/schemas/SessionTime'
+          description: When the companion app received the confirmed result.
+        estimated_peak_at:
+          description: Estimated radar observation time or null when unavailable.
+          oneOf:
+            - $ref: '#/components/schemas/SessionTime'
+            - type: 'null'
+    PitchBatch:
+      type: object
+      additionalProperties: false
+      required: [session_id, state, server_time, pitches, next_after]
+      properties:
+        session_id:
+          type: string
+          pattern: '^[0-9a-f]{32}$'
+          description: Opaque session identifier. Grants no access.
+        state:
+          type: string
+          enum: [waiting_for_radar, measuring, full]
+          description: Recording pauses without radar data and stops at 1000 pitches.
+        server_time:
+          $ref: '#/components/schemas/SessionTime'
+          description: Phone session clock when the snapshot was taken.
+        pitches:
+          type: array
+          maxItems: 1000
+          items:
+            $ref: '#/components/schemas/Pitch'
+        next_after:
+          type: integer
+          minimum: 0
+          maximum: 1000
+          description: Last pitch returned, or the requested cursor for an empty batch.
